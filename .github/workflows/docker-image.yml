@@ -1,0 +1,46 @@
+name: Docker Image CI
+
+on:
+  push:
+    branches: [ "main" ]
+  # pull_request:
+  #   branches: [ "main" ]
+
+jobs:
+
+  build-and-deploy:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    # Log in to GitHub Container Registry
+    - name: Log in to GitHub Container Registry
+      run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+    # Build and push the backend Docker image
+    - name: Build and push the backend Docker image
+      working-directory: ./backend
+      run: |
+        docker build . --file Dockerfile --tag ghcr.io/${{ github.repository_owner }}/wsb-backend:latest
+        docker push ghcr.io/${{ github.repository_owner }}/wsb-backend:latest
+
+    # Build and push the frontend Docker image
+    - name: Build and push the frontend Docker image
+      working-directory: ./frontend
+      run: |
+        docker build . --file Dockerfile --tag ghcr.io/${{ github.repository_owner }}/wsb-frontend:latest
+        docker push ghcr.io/${{ github.repository_owner }}/wsb-frontend:latest
+
+    # Deploy using docker-compose.yml from the repo on remote server
+    - name: Deploy using docker-compose.yml on remote server
+      run: |
+        sshpass -p '${{ secrets.SSH_PASSWORD }}' ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USERNAME }}@50.116.38.29 'mkdir -p /apps/wsb'
+        sshpass -p '${{ secrets.SSH_PASSWORD }}' scp -o StrictHostKeyChecking=no docker-compose.yml ${{ secrets.SSH_USERNAME }}@50.116.38.29:/apps/wsb/docker-compose.yml
+        sshpass -p '${{ secrets.SSH_PASSWORD }}' ssh -o StrictHostKeyChecking=no ${{ secrets.SSH_USERNAME }}@50.116.38.29 <<EOF
+          cd /apps/wsb
+          docker compose -p wsb down
+          docker compose -p wsb pull
+          docker compose -p wsb up -d
+        EOF
